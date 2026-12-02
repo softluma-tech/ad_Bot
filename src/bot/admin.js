@@ -24,8 +24,8 @@ function cancelBroadcastScan() {
 
 const PANEL_ACTIONS = {
   "📊 Stats": "stats",
-  "📊 Report": "report",
-  "📅 Day Report": "dayreport",
+  "📈 Growth Report": "growthreport",
+  "📅 Day Report": "growthreport",
   "🖇 Change Image": "image",
   "🎙 Change Voice": "voice",
   "🔗 VIP Link": "vipLink",
@@ -38,8 +38,8 @@ const PANEL_ACTIONS = {
 
 const panelKeyboard = () =>
   Markup.keyboard([
-    ["📊 Stats", "📊 Report"],
-    ["📅 Day Report"],
+    ["📊 Stats"],
+    ["📈 Growth Report"],
     ["🖇 Change Image", "🎙 Change Voice"],
     ["🔗 VIP Link"],
     ["🗣 Broadcast", "⛔ Broadcast (Not in Channel)"],
@@ -377,14 +377,6 @@ async function handleAdminText(ctx, text) {
         `<tg-emoji emoji-id="${EMOJIS.link}">🔗</tg-emoji> Buttons: <b>${START_BUTTONS.length} (hardcoded)</b>`;
       return replyBold(ctx, txt, panelKeyboard());
     }
-    case "report": {
-      const rows = await User.aggregate([
-        { $group: { _id: "$cid", count: { $sum: 1 } } },
-        { $sort: { count: -1, _id: 1 } },
-      ]);
-      const total = rows.reduce((sum, row) => sum + row.count, 0);
-      return replyBold(ctx, formatReport(rows, total), panelKeyboard());
-    }
     case "image": {
       setState(ctx.chat.id, { action: "setImage" });
       return replyBold(
@@ -419,11 +411,11 @@ async function handleAdminText(ctx, text) {
     }
     case "broadcastNonChannel":
       return startNonChannelBroadcast(ctx);
-    case "dayreport": {
-      setState(ctx.chat.id, { action: "dayreport" });
+    case "growthreport": {
+      setState(ctx.chat.id, { action: "growthreport" });
       return replyBold(
         ctx,
-        `<tg-emoji emoji-id="${EMOJIS.calendar}">🗓</tg-emoji> <b>Day-wise report</b>\n\nSend the number of days (up to 90). Example: <b>5</b> → last 5 days including today.\n\nUse /cancel to abort.`,
+        `<tg-emoji emoji-id="${EMOJIS.stats}">📈</tg-emoji> <b>Growth report</b>\n\nSend the number of days (1–90). Example: <b>7</b> → last 7 days including today.\n\nUse /cancel to abort.`,
         panelKeyboard(),
       );
     }
@@ -437,22 +429,10 @@ async function handleAdminText(ctx, text) {
   return true;
 }
 
-function formatReport(rows, total) {
-  let txt = `<tg-emoji emoji-id="${EMOJIS.stats}">📊</tg-emoji> <b>Cid Report</b>\n\n`;
-  txt += `<tg-emoji emoji-id="${EMOJIS.globe}">🌐</tg-emoji> Total users: <b>${total}</b>\n`;
-
-  const lines = rows.map((row) => {
-    if (row._id === null || row._id === undefined || row._id === "")
-      return `\n<tg-emoji emoji-id="${EMOJIS.link}">🔗</tg-emoji> Cid: <b>— no cid</b> — <b>${row.count}</b> users`;
-    return `\n<tg-emoji emoji-id="${EMOJIS.link}">🔗</tg-emoji> Cid: <b>${row._id}</b> — <b>${row.count}</b> users`;
-  });
-  txt += lines.join("");
-  if (!rows.length) txt += `\nNo users yet.`;
-  return txt;
-}
-
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const MAX_DAYS = 90;
+const BAR_DAYS = 14;
+const BAR_WIDTH = 10;
 
 function istDayStart(daysAgo) {
   const istNow = new Date(Date.now() + IST_OFFSET_MS);
@@ -461,43 +441,83 @@ function istDayStart(daysAgo) {
   return new Date(istNow.getTime() - IST_OFFSET_MS);
 }
 
-function buildDayReport(days, rows) {
-  let txt =
-    `<tg-emoji emoji-id="${EMOJIS.stats}">📊</tg-emoji> <b>Day-wise Report (last ${days} days)</b>`;
-  for (const r of rows) {
-    txt +=
-      `\n\n<tg-emoji emoji-id="${EMOJIS.calendar}">🗓</tg-emoji> ` +
-      (r.isToday ? `<b>${r.label} (Today)</b>` : r.label) +
-      `\n<tg-emoji emoji-id="${EMOJIS.star}">🌟</tg-emoji> New users: <b>${r.newCount}</b>\n` +
-      `<tg-emoji emoji-id="${EMOJIS.green}">🟢</tg-emoji> Active users: <b>${r.activeCount}</b>`;
-  }
-  return txt;
+function istDateKey(date) {
+  return new Date(date.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
 }
 
-async function handleDayReport(ctx, days) {
+function istYear(date) {
+  return new Date(date.getTime() + IST_OFFSET_MS).getUTCFullYear();
+}
+
+function buildGrowthReport(days, rows) {
+  const header =
+    `<tg-emoji emoji-id="${EMOJIS.stats}">📈</tg-emoji> <b>Growth Report</b>\n` +
+    `<i>Last ${days} day${days === 1 ? "" : "s"} · IST</i>\n\n`;
+  if (!rows.length || rows.every((row) => row.newCount === 0))
+    return `${header}No new users in this period.`;
+
+  const useBars = days <= BAR_DAYS;
+  const max = Math.max(...rows.map((row) => row.newCount));
+  const countWidth = Math.max(3, String(max).length);
+  const dates = rows.map((row) => `${row.label}${row.isToday ? "*" : ""}`);
+  const dateWidth = Math.max(4, ...dates.map((date) => date.length));
+  const lines = [
+    `${"Date".padEnd(dateWidth)}  ${"New".padStart(countWidth)}${useBars ? "  Trend" : ""}`,
+  ];
+
+  rows.forEach((row, i) => {
+    const bar =
+      row.newCount === 0
+        ? "·"
+        : "█".repeat(Math.max(1, Math.round((row.newCount / max) * BAR_WIDTH)));
+    lines.push(
+      `${dates[i].padEnd(dateWidth)}  ${String(row.newCount).padStart(countWidth)}${useBars ? `  ${bar}` : ""}`,
+    );
+  });
+
+  const total = rows.reduce((sum, row) => sum + row.newCount, 0);
+  return (
+    `${header}<pre>${lines.join("\n")}</pre>\n\n` +
+    `* Today\n<b>New users: ${total}</b>`
+  );
+}
+
+async function handleGrowthReport(ctx, days) {
   const n = Math.min(MAX_DAYS, Math.max(1, Math.floor(days)));
+  const rangeStart = istDayStart(n - 1);
+  const rangeEnd = istDayStart(-1);
+  const includeYear = istYear(rangeStart) !== istYear(rangeEnd);
+  const groups = await User.aggregate([
+    { $match: { firstSeen: { $gte: rangeStart, $lt: rangeEnd } } },
+    {
+      $group: {
+        _id: {
+          $dateToString: {
+            format: "%Y-%m-%d",
+            date: "$firstSeen",
+            timezone: "Asia/Kolkata",
+          },
+        },
+        count: { $sum: 1 },
+      },
+    },
+  ]);
+  const counts = new Map(groups.map((group) => [group._id, group.count]));
   const rows = [];
-  for (let d = n - 1; d >= 0; d--) {
+  for (let d = 0; d < n; d++) {
     const start = istDayStart(d);
-    const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-    const [newCount, activeCount] = await Promise.all([
-      User.countDocuments({ firstSeen: { $gte: start, $lt: end } }),
-      User.countDocuments({ lastSeen: { $gte: start, $lt: end } }),
-    ]);
     rows.push({
       label: start.toLocaleDateString("en-GB", {
         timeZone: "Asia/Kolkata",
-        weekday: "short",
         day: "2-digit",
         month: "short",
-        year: "numeric",
+        ...(includeYear ? { year: "numeric" } : {}),
       }),
-      newCount,
-      activeCount,
+      newCount: counts.get(istDateKey(start)) || 0,
       isToday: d === 0,
     });
   }
-  return replyBold(ctx, buildDayReport(n, rows), panelKeyboard());
+  return replyBold(ctx, buildGrowthReport(n, rows), panelKeyboard());
 }
 
 async function handleAdminCallback(ctx, data) {
@@ -509,4 +529,4 @@ async function handleAdminCallback(ctx, data) {
   }
 }
 
-module.exports = { sendAdminPanel, handleAdminText, handleAdminCallback, cancelBroadcastScan, formatReport, buildDayReport, handleDayReport, buildBroadcastScanFilter, panelKeyboard };
+module.exports = { sendAdminPanel, handleAdminText, handleAdminCallback, cancelBroadcastScan, buildGrowthReport, handleGrowthReport, buildBroadcastScanFilter, panelKeyboard };

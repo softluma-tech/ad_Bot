@@ -6,7 +6,7 @@ const { isAdmin, isValidHttpUrl, replyBold, sendAd, sendStartVoice, sendStartLin
 const { EMOJIS, escapeHtml } = require('./emoji');
 const { getState, clearState } = require('./state');
 const { scheduleJoinReminder } = require('./joinReminder');
-const { sendAdminPanel, handleAdminText, handleAdminCallback, handleDayReport, cancelBroadcastScan } = require('./admin');
+const { sendAdminPanel, handleAdminText, handleAdminCallback, handleGrowthReport, cancelBroadcastScan } = require('./admin');
 const { handleBroadcastCallback, handleBroadcastMessage } = require('./broadcast');
 const tracking = require('../tracking');
 const { handleMetaCallback, handleMetaText } = require('./metaAdmin');
@@ -205,7 +205,7 @@ bot.on('message', async (ctx) => {
       }
       case 'broadcast':
         return handleBroadcastMessage(ctx, m, (state.target) || 'all');
-      case 'dayreport': {
+      case 'growthreport': {
         const days = Number(m.text.trim());
         if (!Number.isInteger(days) || days < 1) {
           return replyBold(
@@ -214,7 +214,7 @@ bot.on('message', async (ctx) => {
           );
         }
         clearState(ctx.chat.id);
-        return handleDayReport(ctx, days);
+        return handleGrowthReport(ctx, days);
       }
       default:
         return;

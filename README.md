@@ -131,8 +131,8 @@ Admin panel:
 💬 Caption: hardcoded
 🔗 Buttons: 2 (hardcoded)
 
-[📊 Stats] [📊 Report]
-[📅 Day Report]
+[📊 Stats]
+[📈 Growth Report]
 [🖇 Change Image] [🎙 Change Voice]
 [🔗 VIP Link]
 [🗣 Broadcast] [⛔ Broadcast (Not in Channel)]
@@ -147,6 +147,7 @@ Admin panel:
 - **Broadcast**: tap the button, send any media (with optional caption) or text, confirm — the bot sends it to all users and reports ✅ sent / 🚫 blocked / ❌ failed.
 - **Broadcast (Not in Channel)**: tap the button — the bot first re-checks **every** user against the channel (background, live progress, `/cancel` works). When the check finishes it shows how many users are not in the channel and asks for the media/text; the broadcast then goes **only** to those non-members. Requires the bot to be a channel admin with *Read channel members* permission.
 - **Stats**: total users, new 24h/7d, active 24h, blocked, content status.
+- **Growth Report**: tap the button, send a number of days (1–90); shows new users per IST day, with visual bars for ranges up to 14 days.
 - Use `/cancel` at any time to abort an ongoing action.
 
 ## Environment variables
